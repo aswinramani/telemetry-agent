@@ -68,7 +68,13 @@ Persist the sequence counter across restarts so a crash does not reset it. Bound
 
 ## Offline behaviour
 
-1. Keep collecting. 2. Persist messages locally. 3. Detect connection failure. 4. Reconnect with bounded backoff and jitter. 5. Publish buffered messages. 6. Track acknowledgements. 7. Deduplicate at the receiver.
+1. Keep collecting.
+2. Persist messages locally.
+3. Detect connection failure.
+4. Reconnect with bounded backoff and jitter.
+5. Publish buffered messages.
+6. Track acknowledgements.
+7. Deduplicate at the receiver.
 
 QoS 1 allows duplicates. Distinguish transport delivery, broker acknowledgement, application processing and application-level deduplication.
 
