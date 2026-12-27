@@ -1,163 +1,315 @@
 # Architecture
 
-## 1. Purpose
+## 1. Overview
 
-The Linux Device Diagnostics & Telemetry Agent collects operating-system telemetry and delivers it to an MQTT consumer, including during temporary network failures.
+The Linux Device Diagnostics & Telemetry Agent is a Rust application designed to collect operating-system and device telemetry and reliably deliver it to an MQTT consumer.
 
-The internal design uses four logical layers:
+The application follows a four-layer architecture:
 
-1. **L1 — Linux:** platform-facing access to Linux interfaces and parsing of their raw representations.
-2. **L2 — Collectors:** interpretation and calculation of telemetry from source readings.
-3. **L3 — Model:** the data contract; typed structures and shared representations of telemetry.
-4. **L4 — Output and delivery:** serialization and delivery of telemetry, including MQTT publishing and offline delivery behaviour.
+| Layer | Name | Primary responsibility |
+|---|---|---|
+| L1 | Linux | Linux interfaces and platform-specific access |
+| L2 | Collectors | Telemetry collection, interpretation and calculations |
+| L3 | Model | Data structures and telemetry contracts |
+| L4 | Output | Serialization and reliable message delivery |
 
-The receiver is a separate consumer outside these four internal layers. An application orchestrator coordinates the layers but is not an additional data-processing layer.
+A thin application orchestrator coordinates the layers.
 
-## 2. Layer responsibilities
+The architecture should support future telemetry sources and output mechanisms without tightly coupling the core data model to a particular operating system interface or transport.
+
+## 2. High-Level Architecture
+
+```text
+                  Linux Operating System
+                           |
+                           v
+                 L1 — Linux Interface
+                 /proc, /sys, processes
+                           |
+                           v
+                   L2 — Collectors
+              System / Process / Network
+                           |
+                           v
+                     L3 — Model
+             Telemetry structures and contracts
+                           |
+                           v
+                     L4 — Output
+              Serialization and Delivery
+                           |
+                           v
+                    MQTT Broker
+                           |
+                           v
+                  External Receiver
+```
+
+The application orchestrator coordinates sampling, telemetry construction and delivery.
+
+The receiver is a separate application and is not part of the agent's four internal layers.
+
+## 3. Layer Responsibilities
 
 ### L1 — Linux
 
-Responsibilities:
-
-- Read Linux-provided information from `/proc` and `/sys`.
-- Keep filesystem access separate from parsing where practical.
-- Parse raw text through pure functions that accept `&str`.
-- Return contextual errors for failed reads and malformed data.
-- Tolerate processes disappearing and optional attributes being unavailable.
-
-L1 should not calculate application-level telemetry such as CPU utilisation, construct output JSON, or know about MQTT.
-
-### L2 — Collectors
+**Purpose:** Provide access to Linux operating-system interfaces and convert their raw representations into structured readings.
 
 Responsibilities:
 
-- Convert L1 readings into useful telemetry.
-- Perform calculations that require multiple readings, such as CPU utilisation.
-- Apply domain-specific interpretation and validation.
-- Build values represented by L3 model types.
-- Handle partial collection failures without unnecessarily failing the whole sampling cycle.
+- Read information exposed through `/proc`.
+- Read hardware and device information exposed through `/sys`.
+- Access process-specific information.
+- Parse Linux interface data.
+- Handle filesystem access failures and malformed input.
+- Provide reusable low-level Linux interface functionality.
 
 Examples:
 
-- CPU collector calculates utilisation from differences between cumulative CPU counters.
-- Memory collector derives used memory from total and available memory.
-- Process collector builds a process inventory while tolerating process exit races.
-- Future network collector calculates rates from interface counters.
+- Reading `/proc/stat`.
+- Reading `/proc/meminfo`.
+- Reading `/proc/uptime`.
+- Reading `/proc/loadavg`.
+- Enumerating `/proc/[pid]` entries.
 
-L2 should not perform terminal formatting or MQTT delivery.
+Design principles:
+
+- Keep filesystem access separate from parsing wherever practical.
+- Prefer pure parsing functions accepting `&str`.
+- Include file paths and operation context in errors.
+- Do not assume that processes or device entries remain available between reads.
+- Do not silently substitute missing information with zero.
+
+L1 must not contain telemetry calculations, message serialization or MQTT-specific logic.
+
+### L2 — Collectors
+
+**Purpose:** Convert low-level Linux readings into meaningful telemetry.
+
+Responsibilities:
+
+- Collect data using L1.
+- Interpret raw readings.
+- Perform calculations and derive metrics.
+- Handle source-specific collection behaviour.
+- Construct telemetry values using L3 model structures.
+- Support partial collection failures.
+
+Examples:
+
+**System collector**
+- CPU utilisation.
+- Memory usage.
+- System uptime.
+- Load averages.
+
+**Process collector**
+- PID and PPID.
+- Process name and state.
+- Process memory information.
+- Process inventory.
+
+Future collectors may include:
+
+- Network interface telemetry.
+- Device and hardware telemetry.
+
+Calculations such as CPU utilisation and network throughput belong here because they depend on comparing successive measurements.
+
+L2 must not handle terminal presentation, JSON formatting or MQTT publishing.
 
 ### L3 — Model
 
-L3 is a contract and data-model layer, not an application-logic layer.
+**Purpose:** Define the application's telemetry data contracts.
+
+L3 is a data-model layer only. It must not become a general-purpose application-logic layer.
 
 Responsibilities:
 
-- Define typed telemetry structures.
-- Define field names, types, units, optionality and schema version.
-- Define the message envelope and the representation of collection errors where required.
-- Keep models independent of Linux file paths, MQTT client details and output formatting.
+- Define telemetry structures.
+- Define data types and units.
+- Represent optional measurements.
+- Define message metadata.
+- Define schema versioning.
+- Provide consistent data contracts between collectors and output components.
 
-Examples include `CpuTelemetry`, `MemoryTelemetry`, `ProcessTelemetry`, and the top-level telemetry message.
+Potential structures:
 
-Calculations and source-specific parsing do not belong in L3.
+- `CpuTelemetry`
+- `MemoryTelemetry`
+- `ProcessTelemetry`
+- `NetworkTelemetry`
+- `SystemTelemetry`
+- `TelemetryMessage`
 
-### L4 — Output and delivery
+The model should be independent of Linux filesystem paths, collector implementation details and MQTT client libraries.
+
+Future telemetry sources should be able to produce compatible model structures without requiring the model to understand the underlying source.
+
+### L4 — Output
+
+**Purpose:** Serialize and deliver telemetry to external consumers.
 
 Responsibilities:
 
-- Serialize model values, initially as JSON.
-- Publish messages to MQTT.
-- Apply the agreed bounded queue, persistent buffering, retry, reconnect and delivery-tracking policies.
-- Handle graceful shutdown and preserve messages according to the documented delivery guarantees.
+- Serialize telemetry models into JSON.
+- Support machine-readable output.
+- Publish telemetry through MQTT.
+- Manage bounded message queues.
+- Persist messages when delivery is unavailable.
+- Retry failed deliveries.
+- Reconnect to the MQTT broker.
+- Track message delivery and acknowledgements.
+- Support graceful shutdown.
 
-The MQTT client choice remains undecided until its options and trade-offs have been reviewed and approved.
+The delivery implementation must respect the reliability guarantees defined in the project specification.
 
-L4 consumes L3 contracts. It should not read `/proc` or `/sys` directly.
+L4 must consume L3 models rather than accessing Linux interfaces directly.
 
-## 3. Data flow
+## 4. Application Orchestration
+
+The application orchestrator coordinates the four layers.
+
+Its responsibilities include:
+
+- Starting the collection cycle.
+- Invoking the relevant collectors.
+- Combining collected telemetry into the message model.
+- Passing messages to the output layer.
+- Managing application lifecycle and shutdown.
+
+It should remain thin and should not absorb the responsibilities of the individual layers.
+
+## 5. Module Organization
+
+The initial implementation will use a single Rust package.
+
+Proposed source structure:
 
 ```text
-Linux interfaces
-      |
-      v
-L1 — Linux access and parsing
-      |
-      v
-L2 — Collectors and calculations
-      |
-      v
-L3 — Typed telemetry model / message contract
-      |
-      v
-L4 — Serialization and delivery
-      |
-      v
-MQTT broker
-      |
-      v
-External receiver
+src/
+├── main.rs
+├── cli.rs
+├── agent.rs
+│
+├── l1_linux/
+│   ├── mod.rs
+│   ├── procfs/
+│   │   ├── mod.rs
+│   │   ├── cpu.rs
+│   │   ├── memory.rs
+│   │   └── process.rs
+│   └── sysfs/
+│       ├── mod.rs
+│       ├── network.rs
+│       └── device.rs
+│
+├── l2_collectors/
+│   ├── mod.rs
+│   ├── system.rs
+│   ├── process.rs
+│   ├── network.rs
+│   └── device.rs
+│
+├── l3_model/
+│   ├── mod.rs
+│   ├── telemetry.rs
+│   ├── cpu.rs
+│   ├── memory.rs
+│   ├── process.rs
+│   └── network.rs
+│
+└── l4_output/
+    ├── mod.rs
+    ├── json.rs
+    └── mqtt.rs
 ```
 
-The application orchestrator coordinates sampling and delivery. It should remain thin and should not absorb the responsibilities of the four layers.
+This is the proposed logical organization. Files should be introduced incrementally as functionality is implemented rather than creating empty modules in advance.
 
-## 4. Source independence and future extension
+## 6. Dependency Direction
 
-The model describes telemetry, not the mechanism used to obtain it. This allows future source-specific collectors to produce model values without making the model depend on those sources.
+The architecture should maintain clear dependency boundaries.
 
-Potential future sources include Linux interfaces, CAN-connected automotive electronic control units (ECUs), UART/SPI-connected devices and IoT messages. These are architectural examples only; they are not part of the current implementation scope unless explicitly approved.
+```text
+L1 — Linux
+   ^
+   |
+L2 — Collectors
+   |
+   v
+L3 — Model
+   ^
+   |
+L4 — Output
+```
 
-An Electronic Control Unit (ECU) is an embedded controller in a vehicle. CAN is one possible communication network used by vehicle ECUs; an ECU and a communication protocol are not the same thing.
+More precisely:
 
-Adding a new telemetry type may require:
+- L2 uses L1 to obtain source readings.
+- L2 produces L3 telemetry structures.
+- L4 consumes L3 structures.
+- The orchestrator coordinates L2 and L4.
+- L1 must not depend on L2, L3 or L4.
+- L3 must not depend on Linux interfaces or MQTT implementation details.
 
-- A new L3 model type or a compatible schema extension.
-- A source-specific L1 adapter, if a new platform interface is involved.
-- An L2 collector to interpret and normalize the source data.
-- Output/schema changes if the serialized contract changes.
+The model is the shared data contract, not a dependency on platform-specific behaviour.
 
-Existing collectors and outputs should remain unchanged where their contracts do not need to change.
+## 7. Future Extensibility
 
-## 5. Crate and module boundaries
+The architecture should allow additional telemetry sources.
 
-The initial implementation remains one Rust package. The four layers are logical module boundaries, not four separate crates.
+Potential future sources include:
 
-L3 may become an independent crate later if it is reused by multiple applications or collectors and its API has stabilized. We should extract it only when there is a demonstrated reuse or dependency-management benefit.
+- Linux `/proc` and `/sys`.
+- CAN-connected automotive ECUs.
+- UART- or SPI-connected embedded devices.
+- IoT devices communicating through MQTT.
+- Other hardware-specific interfaces.
 
-## 6. Current implementation scope
+A new source may require:
 
-Follow the scope and milestone order in [`project-spec.md`](project-spec.md) and `AGENTS.md`.
+1. A source-specific L1 interface implementation.
+2. An L2 collector to interpret and normalize the source data.
+3. New or extended L3 model structures where necessary.
+4. L4 serialization changes if the message contract changes.
 
-For the initial December 2026 increment:
+The existing telemetry sources and output mechanisms should remain unaffected wherever possible.
 
-- Implement the system collector.
-- Implement the process collector.
-- Define the message schema and MQTT publishing.
-- Add persistent buffering and retry.
-- Add receiver-side deduplication and the broker-outage experiment.
-- Document the README.
+The model may eventually become an independent Rust crate if multiple applications or collectors require it. This extraction is deferred until there is a demonstrated need.
 
-Network and device collectors are later work. Do not implement them as part of the initial increment unless the developer explicitly changes the scope.
+## 8. Testing Architecture
 
-## 7. Testing strategy
+Testing follows the four architectural layers.
 
-Tests are organized by behaviour and layer:
+| Layer | Unit testing focus |
+|---|---|
+| L1 | Linux interface parsers and error handling |
+| L2 | Telemetry calculations and collector behaviour |
+| L3 | Model structures and serialization contracts |
+| L4 | Output formatting and delivery components |
 
-- **L1 unit tests:** pure parsers using fixture strings; filesystem error handling where testable.
-- **L2 unit tests:** calculations and collector behaviour, including boundary cases.
-- **L3 unit tests:** model invariants and serialization contract.
-- **L4 unit tests:** serialization/output and delivery-policy components that can be tested without a live broker.
-- **End-to-end integration test:** exercise a complete sampling-to-message path and validate the resulting message structure. A broker-backed delivery test is a separate integration/failure test because it requires an external service.
+The project will also contain an end-to-end integration test that exercises the complete sampling-to-message pipeline.
 
-Do not make tests depend on exact live CPU, memory or process values. Prefer structural assertions, invariants and controlled fixtures. Tests that require Linux or Mosquitto should state and document those prerequisites.
+Tests must not rely on exact live CPU, memory or process values. Use fixtures and invariants wherever possible.
 
-## 8. Quality attributes
+Broker-dependent tests should be separated from tests that do not require an external MQTT service.
 
-The design should favour:
+## 9. Architectural Constraints
 
-- Explicit ownership and understandable data flow.
-- Small modules with clear responsibilities.
-- Bounded queues and buffers.
-- Contextual errors and partial success where appropriate.
-- No `unsafe` unless explicitly approved and justified.
-- No asynchronous runtime or threads unless a concrete requirement justifies them.
-- Measured performance and resource use; never invent results.
+The implementation should follow these principles:
+
+- Start with one Rust package.
+- Maintain explicit layer responsibilities.
+- Prefer simple synchronous execution initially.
+- Avoid unnecessary abstractions.
+- Avoid `unsafe` unless explicitly discussed and justified.
+- Keep queues and buffers bounded.
+- Support partial collection failures.
+- Keep the model independent of source and transport details.
+- Introduce dependencies only after reviewing their trade-offs.
+
+## 10. Related Documentation
+
+- `project-spec.md` — Project objectives, scope, milestones and acceptance criteria.
+- `technical-design-discussions.md` — Technical design decisions, dependencies, message contract, testing and engineering principles.
