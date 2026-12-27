@@ -312,6 +312,17 @@ We will follow this workflow:
 5. **Implementation:** Build in small, understandable increments.
 6. **Testing and review:** Understand what the tests establish, what they do not establish, and how the implementation behaves under failure.
 
+For small, already-approved tasks, use one-step-at-a-time
+guidance:
+
+- State the command or change.
+- Explain what it does.
+- Show the expected result.
+- Wait for the developer's feedback before proceeding.
+
+Never provide large blocks of implementation code without
+first ensuring the developer understands the design.
+
 Additional principles:
 
 - No unnecessary abstractions.
