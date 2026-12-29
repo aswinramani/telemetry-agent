@@ -142,6 +142,15 @@ For significant changes: state the problem, compare approaches, explain the deci
 - **Sprint mode (default):** implement the smallest useful increment, run the checks, then explain briefly: what it does, which OS (operating system) interfaces it uses, what can fail, how it is tested.
 - **Learning mode (when the developer says so):** explain the concept first, propose a small design, wait for approval, then implement.
 
+For small, already-approved tasks, guide one step at a time:
+
+- State the command or change.
+- Explain what it does, covering every command or line of code in the step. This is mandatory, however small the step. Explain each option, flag and symbol (such as `-p` or `>`) separately.
+- Show the expected result.
+- Wait for the developer's feedback before proceeding.
+
+Never provide large blocks of implementation code without first ensuring the developer understands the design.
+
 ## Explaining to the developer
 
 - Keep answers short. Show an example first, then the theory.

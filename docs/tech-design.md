@@ -316,7 +316,7 @@ For small, already-approved tasks, use one-step-at-a-time
 guidance:
 
 - State the command or change.
-- Explain what it does.
+- Explain what it does, covering every command or line of code in the step. This is mandatory, however small the step. Explain each option, flag and symbol (such as `-p` or `>`) separately.
 - Show the expected result.
 - Wait for the developer's feedback before proceeding.
 

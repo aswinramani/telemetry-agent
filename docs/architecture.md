@@ -280,20 +280,69 @@ The model may eventually become an independent Rust crate if multiple applicatio
 
 ## 8. Testing Architecture
 
-Testing follows the four architectural layers.
+Testing will follow the four architectural layers.
 
-| Layer | Unit testing focus |
+### 8.1. Unit Tests
+
+Unit tests will be organized by architectural layer.
+Unit tests will be maintained under the `tests/unit/` directory.
+
+```text
+tests/
+├── unit/
+      ├── l1_linux/
+      │   ├── mod.rs
+      │   └── ...
+      ├── l2_collectors/
+      │   ├── mod.rs
+      │   └── ...
+      ├── l3_model/
+      │   ├── mod.rs
+      │   └── ...
+      └── l4_output/
+      ├── mod.rs
+      └── ...
+```
+
+Unit tests will reside inside tests/unit/<level> path using Rust's `#[cfg(test)]` convention.
+
+Testing responsibilities:
+
+| Layer | Testing focus |
 |---|---|
-| L1 | Linux interface parsers and error handling |
-| L2 | Telemetry calculations and collector behaviour |
-| L3 | Model structures and serialization contracts |
-| L4 | Output formatting and delivery components |
+| L1 — Linux | `/proc` and `/sys` parsers, malformed input, missing files and errors |
+| L2 — Collectors | CPU calculations, memory calculations and process handling |
+| L3 — Model | Data structures, optional values and serialization contracts |
+| L4 — Output | JSON formatting, buffering and delivery components |
 
-The project will also contain an end-to-end integration test that exercises the complete sampling-to-message pipeline.
+### 8.2. Integration Tests
 
-Tests must not rely on exact live CPU, memory or process values. Use fixtures and invariants wherever possible.
+Integration tests will be maintained under the `tests/integration/` directory.
 
-Broker-dependent tests should be separated from tests that do not require an external MQTT service.
+```text
+tests/
+└── integration/
+    └── telemetry_pipeline.rs
+```
+
+The integration test will exercise the complete telemetry pipeline:
+
+1. Read actual Linux system information.
+2. Pass readings through the collectors.
+3. Construct the telemetry model.
+4. Serialize the telemetry message.
+5. Validate the resulting message structure and essential fields.
+
+The integration test must verify the interaction between architectural layers rather than testing individual functions in isolation.
+
+### 8.3. Testing Principles
+
+- Use fixture data for parser tests.
+- Avoid depending on exact live CPU, memory or process values.
+- Test error handling and partial collection failures.
+- Validate structural correctness and reasonable invariants.
+- Keep MQTT broker-dependent tests separate from tests that do not require an external service.
+- Follow Rust's conventional distinction between unit tests and integration tests.
 
 ## 9. Architectural Constraints
 
